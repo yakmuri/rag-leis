@@ -12,6 +12,7 @@ LEIS = {
     "LGPD": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm",
 }
 ARTIGO = re.compile(r"^Art\.\s*(\d+)\s*(?:º|°|o\b)?(-[A-Z]\b)?")
+NUMERO_PARTIDO = re.compile(r"^(Art\.\s*\d+)\s+(?=\d+\s*(?:\.|º|°|-[A-Z]\b))")
 TITULO = re.compile(r"^(LIVRO|T[ÍI]TULO|CAP[ÍI]TULO|SE[ÇC][ÃA]O|SUBSE[ÇC][ÃA]O)\b", re.IGNORECASE)
 
 
@@ -44,9 +45,12 @@ def separar_artigos(linhas: list[str]) -> dict[str, list[str]]:
     artigos: dict[str, list[str]] = {}
     atual = None
     for linha in linhas:
+        linha = NUMERO_PARTIDO.sub(r"\1", linha)  # "Art. 5 7" vira "Art. 57"
         achado = ARTIGO.match(linha)
         if achado:
             atual = achado.group(1) + (achado.group(2) or "")
+            if atual in artigos:
+                print(f"Aviso: art. {atual} repetido: {linha[:60]}")
             artigos[atual] = [linha]
         elif TITULO.match(linha) or linha.startswith("Brasília,"):
             atual = None  # título de capítulo ou fecho da lei encerra o artigo
