@@ -1,0 +1,6 @@
+services:
+  app:
+    build: .
+    user: "1000:1000"
+    volumes:
+      - ./dados:/app/dados
