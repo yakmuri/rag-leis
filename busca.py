@@ -1,4 +1,4 @@
-"""Busca por palavras com BM25."""
+"""Busca híbrida: BM25 (palavras) + embeddings (significado), unidos por RRF."""
 import json
 import math
 import re
@@ -6,6 +6,10 @@ import sys
 import unicodedata
 from collections import Counter
 from pathlib import Path
+
+import numpy as np
+
+import ollama_cliente
 
 DADOS = Path("dados")
 VAZIAS = set("a o as os um uma de da do das dos e em no na nos nas por para com que se ao aos "
@@ -38,16 +42,62 @@ class BM25:
         return [i for i in ordem if notas[i] > 0]
 
 
-def buscar(pergunta: str, trechos: list[dict], k: int = 5) -> list[dict]:
-    bm25 = BM25([t["texto"] for t in trechos])
-    return [trechos[i] for i in bm25.ordenar(pergunta)[:k]]
+def normalizar(matriz) -> np.ndarray:
+    matriz = np.asarray(matriz, dtype=np.float32)
+    return matriz / np.maximum(np.linalg.norm(matriz, axis=-1, keepdims=True), 1e-12)
+
+
+def fundir(listas: list[list[int]], k: int = 60) -> list[int]:
+    """Reciprocal Rank Fusion: soma 1/(k + posição) de cada lista."""
+    notas = Counter()
+    for lista in listas:
+        for posicao, indice in enumerate(lista, 1):
+            notas[indice] += 1 / (k + posicao)
+    return [indice for indice, _ in notas.most_common()]
+
+
+class Indice:
+    def __init__(self, trechos: list[dict], vetores, embed=ollama_cliente.embeddings):
+        if len(trechos) != len(vetores):
+            raise ValueError("Índice desatualizado: rode 'python busca.py' novamente.")
+        self.trechos = trechos
+        self.vetores = normalizar(vetores)
+        self.bm25 = BM25([t["texto"] for t in trechos])
+        self.embed = embed
+
+    @classmethod
+    def carregar(cls):
+        trechos = json.loads((DADOS / "trechos.json").read_text(encoding="utf-8"))
+        return cls(trechos, np.load(DADOS / "vetores.npy"))
+
+    def buscar(self, pergunta: str, k: int = 5, modo: str = "hibrido") -> list[dict]:
+        listas = []
+        if modo in ("hibrido", "bm25"):
+            listas.append(self.bm25.ordenar(pergunta)[:20])
+        if modo in ("hibrido", "vetor"):
+            consulta = normalizar(self.embed([pergunta])[0])
+            semelhanca = self.vetores @ consulta  # cosseno, pois tudo está normalizado
+            listas.append(np.argsort(-semelhanca)[:20].tolist())
+        return [self.trechos[i] for i in fundir(listas)[:k]]
+
+
+def construir():
+    trechos = json.loads((DADOS / "trechos.json").read_text(encoding="utf-8"))
+    vetores = ollama_cliente.embeddings([t["texto"] for t in trechos])
+    np.save(DADOS / "vetores.npy", normalizar(vetores))
+    print(f"Índice criado com {len(trechos)} trechos")
+
+
+def comparar(pergunta: str):
+    indice = Indice.carregar()
+    for modo in ("bm25", "vetor", "hibrido"):
+        print(f"\n== {modo} ==")
+        for posicao, t in enumerate(indice.buscar(pergunta, modo=modo), 1):
+            print(f"{posicao}. {t['id']}")
 
 
 if __name__ == "__main__":
-    pergunta = " ".join(sys.argv[1:]) or "direito de desistir da compra"
-    trechos = json.loads((DADOS / "trechos.json").read_text(encoding="utf-8"))
-    resultados = buscar(pergunta, trechos)
-    if not resultados:
-        print("Nenhum trecho encontrado.")
-    for posicao, t in enumerate(resultados, 1):
-        print(f"\n{posicao}. {t['texto'][:300]}")
+    if len(sys.argv) > 1:
+        comparar(" ".join(sys.argv[1:]))
+    else:
+        construir()

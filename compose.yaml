@@ -1,6 +1,24 @@
 services:
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - modelos:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   app:
     build: .
     user: "1000:1000"
+    environment:
+      OLLAMA_URL: http://ollama:11434
     volumes:
       - ./dados:/app/dados
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+volumes:
+  modelos:
