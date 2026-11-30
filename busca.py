@@ -70,7 +70,7 @@ class Indice:
         trechos = json.loads((DADOS / "trechos.json").read_text(encoding="utf-8"))
         return cls(trechos, np.load(DADOS / "vetores.npy"))
 
-    def buscar(self, pergunta: str, k: int = 5, modo: str = "hibrido") -> list[dict]:
+    def buscar(self, pergunta: str, k: int = 5, modo: str = "vetor") -> list[dict]:
         listas = []
         if modo in ("hibrido", "bm25"):
             listas.append(self.bm25.ordenar(pergunta)[:20])
