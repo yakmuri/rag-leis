@@ -1,6 +1,8 @@
 services:
   ollama:
     image: ollama/ollama
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: "1"
     volumes:
       - modelos:/root/.ollama
     healthcheck:
